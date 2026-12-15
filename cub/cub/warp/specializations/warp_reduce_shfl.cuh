@@ -85,6 +85,30 @@ template <typename ReductionOp, typename T>
   }
 }
 
+// Whether the lanes without a valid item can contribute warp_reduce_identity to a reduction
+template <typename ReductionOp, typename T>
+[[nodiscard]] _CCCL_API constexpr bool warp_reduce_has_identity() noexcept
+{
+  if constexpr (!is_cuda_minimum_maximum_v<ReductionOp>)
+  {
+    return ::cuda::has_identity_element_v<ReductionOp, T>;
+  }
+  else if constexpr (!is_cuda_minimum_maximum_v<ReductionOp, T>)
+  {
+    // cuda::minimum<U> and cuda::maximum<U> convert the identity of T to U, which can change its value
+    return false;
+  }
+  else if constexpr (::cuda::is_floating_point_v<T>)
+  {
+    // cuda::identity_element is wrong for types without infinity (NVIDIA/cccl#13341), but NaN is an identity as well
+    return ::cuda::std::numeric_limits<T>::has_quiet_NaN || ::cuda::std::numeric_limits<T>::has_infinity;
+  }
+  else
+  {
+    return ::cuda::has_identity_element_v<ReductionOp, T>;
+  }
+}
+
 // WarpReduceShfl provides SHFL-based reduction of items partitioned across a warp
 template <typename T, int LogicalWarpThreads>
 struct WarpReduceShfl
@@ -323,7 +347,7 @@ struct WarpReduceShfl
     }
     else
     {
-      constexpr bool has_identity = ::cuda::has_identity_element_v<ReductionOp, T>;
+      constexpr bool has_identity = _CUB::detail::warp_reduce_has_identity<ReductionOp, T>();
       constexpr bool use_redux =
         is_full_warp && (AllValidLanes || has_identity) && is_warp_redux_op_supported<ReductionOp, T>;
       // All logical lanes being valid does not fill the shuffle width for a non-power-of-two group. Lanes without a
