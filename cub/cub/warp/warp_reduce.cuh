@@ -102,6 +102,13 @@ CUB_NAMESPACE_BEGIN
 //! predicate output of ``shfl.sync.down.b32`` to guard ``cuda::std::plus`` for ``unsigned``, ``long long``,
 //! ``unsigned long long``, ``float``, and ``double``.
 //!
+//! Identity Element Optimization
+//! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//!
+//! For run-time item counts in power-of-two logical warps, ``WarpReduce`` replaces the items of the lanes at or beyond
+//! ``valid_items`` by the identity element of the reduction operator, if it has one, and reduces the entire logical
+//! warp. All lanes of the logical warp must therefore call the reduction, including those without a valid item.
+//!
 //! Clamped Shuffle Min/Max Optimization
 //! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //!
@@ -358,19 +365,19 @@ public:
   [[nodiscard]] _CCCL_DEVICE_API _CCCL_FORCEINLINE T Sum(T input, int valid_items)
   {
     // Determine if we don't need bounds checking
-    return InternalWarpReduce{temp_storage}.template Reduce<false>(input, valid_items, ::cuda::std::plus<>{});
+    return InternalWarpReduce{temp_storage}.template Reduce<false, true>(input, valid_items, ::cuda::std::plus<>{});
   }
 
   [[nodiscard]] _CCCL_DEVICE_API _CCCL_FORCEINLINE T Max(T input, int valid_items)
   {
     // Determine if we don't need bounds checking
-    return InternalWarpReduce{temp_storage}.template Reduce<false>(input, valid_items, ::cuda::maximum<>{});
+    return InternalWarpReduce{temp_storage}.template Reduce<false, true>(input, valid_items, ::cuda::maximum<>{});
   }
 
   [[nodiscard]] _CCCL_DEVICE_API _CCCL_FORCEINLINE T Min(T input, int valid_items)
   {
     // Determine if we don't need bounds checking
-    return InternalWarpReduce{temp_storage}.template Reduce<false>(input, valid_items, ::cuda::minimum<>{});
+    return InternalWarpReduce{temp_storage}.template Reduce<false, true>(input, valid_items, ::cuda::minimum<>{});
   }
 
   //! @rst
@@ -625,7 +632,7 @@ public:
   template <typename ReductionOp>
   [[nodiscard]] _CCCL_DEVICE_API _CCCL_FORCEINLINE T Reduce(T input, ReductionOp reduction_op, int valid_items)
   {
-    return InternalWarpReduce{temp_storage}.template Reduce<false>(input, valid_items, reduction_op);
+    return InternalWarpReduce{temp_storage}.template Reduce<false, true>(input, valid_items, reduction_op);
   }
 
   //! @rst

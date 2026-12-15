@@ -304,7 +304,9 @@ struct WarpReduceShfl
   }
 
   // AllValidLanes: Whether all lanes in each warp are contributing a valid fold of items
-  template <bool AllValidLanes, typename ReductionOp>
+  // AllActiveLanes: Whether all lanes of the logical warp execute the reduction, including the lanes without a valid
+  //                 item. This does not hold for the last warp of a thread block with an incomplete warp.
+  template <bool AllValidLanes, bool AllActiveLanes = AllValidLanes, typename ReductionOp>
   [[nodiscard]] _CCCL_DEVICE_API _CCCL_FORCEINLINE T
   Reduce(const T input, const int valid_items, ReductionOp reduction_op)
   {
@@ -322,20 +324,26 @@ struct WarpReduceShfl
     else
     {
       constexpr bool has_identity = ::cuda::has_identity_element_v<ReductionOp, T>;
-      T reduce_value              = input;
-      if constexpr (is_full_warp && (AllValidLanes || has_identity) && is_warp_redux_op_supported<ReductionOp, T>)
+      constexpr bool use_redux =
+        is_full_warp && (AllValidLanes || has_identity) && is_warp_redux_op_supported<ReductionOp, T>;
+      // All logical lanes being valid does not fill the shuffle width for a non-power-of-two group. Lanes without a
+      // valid item can reduce the identity instead, but only if they are active.
+      constexpr bool use_full_shuffle =
+        is_power_of_two && ::cuda::is_trivially_copyable_v<T> && (AllValidLanes || (AllActiveLanes && has_identity));
+
+      T reduce_value = input;
+      if constexpr (!AllValidLanes && (use_redux || use_full_shuffle))
       {
-        if constexpr (!AllValidLanes)
-        {
-          reduce_value = lane_id <= last_lane ? input : _CUB::detail::warp_reduce_identity<ReductionOp, T>();
-        }
+        reduce_value = lane_id <= last_lane ? input : _CUB::detail::warp_reduce_identity<ReductionOp, T>();
+      }
+      if constexpr (use_redux)
+      {
         if (const auto output = _CUB::detail::warp_redux(reduce_value, member_mask, reduction_op))
         {
           return *output;
         }
       }
-      // All logical lanes being valid does not fill the shuffle width for a non-power-of-two group.
-      if constexpr (is_power_of_two && AllValidLanes && ::cuda::is_trivially_copyable_v<T>)
+      if constexpr (use_full_shuffle)
       {
         FullShuffleReduce(reduce_value, reduction_op);
       }

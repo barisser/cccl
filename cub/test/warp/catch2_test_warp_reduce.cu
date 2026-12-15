@@ -546,6 +546,30 @@ CUB_TEST("WarpReduce::Sum/Max/Min Partial",
   verify_results(h_out, d_out);
 }
 
+CUB_TEST("WarpReduce::Sum, floating-point types, partial",
+         "[reduce][warp][predefined_op][partial]",
+         CUB_SMALL,
+         c2h::type_list<float, double>,
+         logical_warp_threads)
+{
+  using T                                       = c2h::get<0, TestType>;
+  constexpr auto logical_warp_threads           = c2h::get<1, TestType>::value;
+  auto [input_size, output_size, logical_warps] = get_test_config(logical_warp_threads);
+  constexpr int max_valid_items                 = static_cast<int>(logical_warp_threads);
+  const int valid_items = GENERATE_COPY(1, max_valid_items, take(2, random(1, max_valid_items)));
+  CAPTURE(c2h::type_name<T>(), logical_warp_threads, valid_items);
+  c2h::device_vector<T> d_in(input_size);
+  c2h::device_vector<T> d_out(output_size);
+  // Small positive items avoid overflow and cancellation, which make the result depend on the summation order
+  c2h::gen(C2H_SEED(10), d_in, T{1}, T{1000});
+  warp_reduce_launch<logical_warp_threads, true>(d_in, d_out, warp_reduce_t<cuda::std::plus<>, T>{}, valid_items);
+
+  const c2h::host_vector<T> h_in = d_in;
+  c2h::host_vector<T> h_out(output_size);
+  compute_host_reference<cuda::std::plus<>>(h_in, h_out, logical_warps, logical_warp_threads, valid_items);
+  verify_results(h_out, d_out);
+}
+
 #if _CCCL_COMPILER(GCC, >=, 8) // gcc 7 internal compiler error in test code only
 
 CUB_TEST("WarpReduce::Reduce, bitwise types, partial",
