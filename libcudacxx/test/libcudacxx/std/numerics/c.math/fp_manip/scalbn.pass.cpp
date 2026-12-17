@@ -237,7 +237,9 @@ int main(int, char**)
   test_type_out_of_range<long double>();
 #endif // _CCCL_HAS_LONG_DOUBLE()
 
+#if _CCCL_HAS_CONSTEXPR_BIT_CAST() // is_zero needs a constexpr signbit
   static_assert(test());
+#endif // _CCCL_HAS_CONSTEXPR_BIT_CAST()
 
   return 0;
 }
